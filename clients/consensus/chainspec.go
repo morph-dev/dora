@@ -81,6 +81,11 @@ type ChainSpec struct {
 	CustodyRequirement           *uint64             `yaml:"CUSTODY_REQUIREMENT"              check-if-fork:"FuluForkEpoch"`
 	BlobSchedule                 []BlobScheduleEntry `yaml:"BLOB_SCHEDULE"                    check-if-fork:"FuluForkEpoch"`
 
+	// EIP7782: 6-seconds slots
+	Eip7782ForkVersion    phase0.Version `yaml:"EIP7782_FORK_VERSION"`
+	Eip7782ForkEpoch      *uint64        `yaml:"EIP7782_FORK_EPOCH"`
+	SlotDurationMsEip7782 time.Duration  `yaml:"SLOT_DURATION_MS_EIP7782"`
+
 	// additional dora specific specs
 	WhiskForkEpoch *uint64
 }

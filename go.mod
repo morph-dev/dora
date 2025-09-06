@@ -256,3 +256,4 @@ require (
 )
 
 replace github.com/attestantio/go-eth2-client => github.com/attestantio/go-eth2-client v0.0.0-20250721122214-dc2928832acc
+replace github.com/ethpandaops/ethwallclock => github.com/morph-dev/ethwallclock v0.0.0-20250905214934-c873c0804472

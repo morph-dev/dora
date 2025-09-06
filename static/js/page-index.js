@@ -6,7 +6,7 @@
     initCountdownTooltips();
   });
 
-  var refreshInterval = 15000;
+  var refreshInterval = 7000;
   var lastRefresh = new Date().getTime();
   var loopTimer = null;
   var isRefreshing = false;

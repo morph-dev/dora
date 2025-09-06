@@ -79,6 +79,9 @@ func (cs *ChainState) setClientSpecs(specValues map[string]interface{}) (error, 
 
 	var warning error
 
+	// TODO(EIP-7782): Remove once it's added to config.yaml
+	specs.SlotDurationMsEip7782 = specs.SecondsPerSlot / 2
+
 	if cs.specs != nil {
 		mismatches, err := cs.specs.CheckMismatch(specs)
 		if err != nil {
@@ -120,8 +123,31 @@ func (cs *ChainState) initWallclock() {
 		return
 	}
 
-	cs.wallclock = ethwallclock.NewEthereumBeaconChain(cs.genesis.GenesisTime, cs.specs.SecondsPerSlot, cs.specs.SlotsPerEpoch)
+	var wallclockSchedule ethwallclock.Schedule
+	if cs.specs.Eip7782ForkEpoch != nil && *cs.specs.Eip7782ForkEpoch < 18446744073709551615 {
+		wallclockSchedule = ethwallclock.NewSchedule(
+			cs.genesis.GenesisTime,
+			cs.specs.SlotsPerEpoch,
+			ethwallclock.ForkSchedule{
+				Epoch:        0,
+				SlotDuration: cs.specs.SecondsPerSlot,
+			},
+			ethwallclock.ForkSchedule{
+				Epoch:        *cs.specs.Eip7782ForkEpoch,
+				SlotDuration: cs.specs.SlotDurationMsEip7782,
+			},
+		)
+	} else {
+		wallclockSchedule = ethwallclock.NewSimpleSchedule(
+			cs.genesis.GenesisTime,
+			cs.specs.SlotsPerEpoch,
+			cs.specs.SecondsPerSlot,
+		)
+	}
+	cs.wallclock = ethwallclock.NewEthereumBeaconChainWithSchedule(wallclockSchedule)
 	cs.wallclock.OnEpochChanged(func(current ethwallclock.Epoch) {
+		cs.wallclockMutex.Lock()
+		defer cs.wallclockMutex.Unlock()
 		cs.wallclockEpochDispatcher.Fire(&current)
 	})
 	cs.wallclock.OnSlotChanged(func(current ethwallclock.Slot) {
@@ -216,15 +242,26 @@ func (cs *ChainState) SlotToTime(slot phase0.Slot) time.Time {
 		return time.Time{}
 	}
 
-	return cs.genesis.GenesisTime.Add(time.Duration(slot) * cs.specs.SecondsPerSlot)
+	var sinceGenesis time.Duration
+
+	if cs.specs.Eip7782ForkEpoch != nil && *cs.specs.Eip7782ForkEpoch < 18446744073709551615 {
+		eip7782slot := cs.EpochStartSlot(phase0.Epoch(*cs.specs.Eip7782ForkEpoch))
+		if slot <= eip7782slot {
+			sinceGenesis = time.Duration(slot) * cs.specs.SecondsPerSlot
+		} else {
+			// Calculate EIP-7782 slot time
+			sinceGenesis = time.Duration(eip7782slot)*cs.specs.SecondsPerSlot +
+				time.Duration(slot-eip7782slot)*cs.specs.SlotDurationMsEip7782
+		}
+	} else {
+		sinceGenesis = time.Duration(slot) * cs.specs.SecondsPerSlot
+	}
+
+	return cs.genesis.GenesisTime.Add(sinceGenesis)
 }
 
 func (cs *ChainState) EpochToTime(epoch phase0.Epoch) time.Time {
-	if cs.specs == nil || cs.genesis == nil {
-		return time.Time{}
-	}
-
-	return cs.genesis.GenesisTime.Add(time.Duration(cs.EpochToSlot(epoch)) * cs.specs.SecondsPerSlot)
+	return cs.SlotToTime(cs.EpochToSlot(epoch))
 }
 
 func (cs *ChainState) TimeToSlot(timestamp time.Time) phase0.Slot {
@@ -236,7 +273,18 @@ func (cs *ChainState) TimeToSlot(timestamp time.Time) phase0.Slot {
 		return 0
 	}
 
-	return phase0.Slot(uint64((timestamp.Sub(cs.genesis.GenesisTime)).Seconds()) / uint64(cs.specs.SecondsPerSlot.Seconds()))
+	sinceGenesis := timestamp.Sub(cs.genesis.GenesisTime)
+	if cs.specs.Eip7782ForkEpoch != nil && *cs.specs.Eip7782ForkEpoch < 18446744073709551615 {
+		eip7782slot := cs.EpochStartSlot(phase0.Epoch(*cs.specs.Eip7782ForkEpoch))
+		eip7782sinceGenesis := time.Duration(eip7782slot) * cs.specs.SecondsPerSlot
+		if sinceGenesis > eip7782sinceGenesis {
+			sinceEip7782 := sinceGenesis - eip7782sinceGenesis
+			return eip7782slot + phase0.Slot(sinceEip7782/cs.specs.SlotDurationMsEip7782)
+		}
+	}
+
+	return phase0.Slot(sinceGenesis / cs.specs.SecondsPerSlot)
+
 }
 
 func (cs *ChainState) SlotToSlotIndex(slot phase0.Slot) phase0.Slot {

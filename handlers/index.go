@@ -120,8 +120,8 @@ func buildIndexPageData() (*models.IndexPageData, time.Duration) {
 		DepositContract:       common.Address(specs.DepositContractAddress).String(),
 		ShowSyncingMessage:    !isSynced,
 		SlotsPerEpoch:         specs.SlotsPerEpoch,
-		SecondsPerSlot:        uint64(specs.SecondsPerSlot.Seconds()),
-		SecondsPerEpoch:       uint64(specs.SecondsPerSlot.Seconds() * float64(specs.SlotsPerEpoch)),
+		SecondsPerSlot:        uint64(specs.SecondsPerSlot.Seconds()),                                // TODO(EIP-7782) Is this used?
+		SecondsPerEpoch:       uint64(specs.SecondsPerSlot.Seconds() * float64(specs.SlotsPerEpoch)), // TODO(EIP-7782) Is this used?
 		CurrentEpoch:          uint64(currentEpoch),
 		CurrentFinalizedEpoch: int64(finalizedEpoch),
 		CurrentJustifiedEpoch: int64(justifiedEpoch),
@@ -285,6 +285,22 @@ func buildIndexPageData() (*models.IndexPageData, time.Duration) {
 			Version:    specs.FuluForkVersion[:],
 			Time:       uint64(chainState.EpochToTime(phase0.Epoch(*specs.FuluForkEpoch)).Unix()),
 			Active:     uint64(currentEpoch) >= *specs.FuluForkEpoch,
+			Type:       "consensus",
+			ForkDigest: forkDigest[:],
+		})
+	}
+	if specs.Eip7782ForkEpoch != nil && *specs.Eip7782ForkEpoch < 18446744073709551615 {
+		currentBlobParams := &consensus.BlobScheduleEntry{
+			Epoch:            *specs.Eip7782ForkEpoch,
+			MaxBlobsPerBlock: specs.MaxBlobsPerBlockElectra / 2,
+		}
+		forkDigest := chainState.GetForkDigest(specs.Eip7782ForkVersion, currentBlobParams)
+		pageData.NetworkForks = append(pageData.NetworkForks, &models.IndexPageDataForks{
+			Name:       "EIP-7782",
+			Epoch:      *specs.Eip7782ForkEpoch,
+			Version:    specs.Eip7782ForkVersion[:],
+			Time:       uint64(chainState.EpochToTime(phase0.Epoch(*specs.Eip7782ForkEpoch)).Unix()),
+			Active:     uint64(currentEpoch) >= *specs.Eip7782ForkEpoch,
 			Type:       "consensus",
 			ForkDigest: forkDigest[:],
 		})
